@@ -1,7 +1,27 @@
 # Arithmetic in Pluckk: bringing Drill into the practice session
 
-Status: proposed 2026-12-18. Nothing here is built. Written from a read of both codebases
-(Pluckk `main` at `3f40009`, Drill `main` at `46da030`); neither was run.
+Status: phase 1 built 2026-12-18 (Mac app, on this Mac only). Phases 2 and 3 are not started.
+Erik's decisions of 18 December are recorded under "Decisions" and the design below follows them.
+Written from Pluckk `main` at `3f40009` and Drill `main` at `46da030`.
+
+## What is built
+
+- `packages/core/src/drill`: Drill's skills, generators, priors, rating engine and worked
+  sentences, moved across with the rules unchanged. The engine is pure: the clock is a parameter
+  and every random draw goes through `rand` in `numbers.ts`, so tests fix the sequence
+  (`drill.test.ts`, including a pinned 40-problem session). `session.ts` holds what Drill's
+  trainer screen did around the engine: the problem on screen and the return of a missed problem
+  two problems later.
+- Two new skills, whole-number addition and subtraction (`ar.add`, `ar.sub`), with difficulty
+  priors by size and by carries or borrows. They are core skills with no prerequisites, so they
+  are in the rotation from the first problem.
+- `PluckkCore.drillLoad / drillNext / drillAnswer` in the Mac bundle.
+- Mac app: `ArithmeticPractice.swift` (the engine bridge, the problem view, the Settings row) and
+  the session changes in `PracticeView.swift`. State is in
+  `Application Support/Pluckk/offline/drill-state.json`, with one line per answer in
+  `drill-attempts.jsonl` beside it.
+- Not built in phase 1: Drill's small diagrams and tips (the worked sentences are shown as
+  text), an arithmetic-only session, arithmetic in Statistics, sync, the web app.
 
 ## The ask
 
@@ -93,14 +113,18 @@ because it needs no Swift, but it throws away the part of Drill that works. C is
 
 ### 3. How problems are mixed into a session
 
-This is the one real design decision, and it is Erik's (see Decisions). The plan assumes
-**bursts**: after every N cards, K problems in a row (default 3 problems after every 10 cards,
-both adjustable in Settings, 0 turns it off). Bursts rather than single problems for two reasons:
-switching between recalling and computing has a cost each time, and Drill's rule that a missed
-problem returns two items later only works when problems arrive consecutively.
+Erik's decision: more or less at random among the cards, with a share that is easy to change.
 
-The same code gives an **arithmetic-only sprint** for free (a session with no cards), so the
-Practice screen gets that as a choice too. That is Drill's own session, inside Pluckk.
+Each item of a session is an arithmetic problem with probability *p*, drawn afresh every time
+(`PracticeSession.maybeArithmetic`), so problems fall at random between cards and the share of a
+session that is arithmetic is *p*. The choices are off, 1 in 10, 1 in 5, 1 in 4 (the default),
+1 in 3, 1 in 2 and 2 in 3, in Settings and in a small menu on the problem itself. A problem only
+ever appears in front of a waiting card, so arithmetic stops when the cards do. It is not mixed
+into a deck's cards on the Decks page or into a practice run of chosen cards.
+
+Two consequences of drawing independently: runs happen (at 1 in 2, about one card in sixteen has
+four or more problems in front of it), and a missed problem's return "two problems later" is
+counted in problems, so cards may come between.
 
 ### 4. Things that differ and what to do about them
 
@@ -109,17 +133,16 @@ Practice screen gets that as a choice too. That is Drill's own session, inside P
 | Drill's timer pauses while feedback is on screen; Pluckk's sprint timer keeps running | Keep Pluckk's timer as it is. One clock per session. |
 | Drill scores 0 to 1 from correctness and speed; Pluckk records five ratings | Do not convert. Arithmetic attempts are not reviews. |
 | Drill's worked explanations include small SVG diagrams built in React | Start with the explanation and tip as text. Port diagrams later only if they are missed. |
-| The site gate counts rated cards (10 bank a window) | See Decisions. |
+| The site gate counts rated cards (10 bank a window) | A problem answered counts as one card rated (`SiteGate.noteReview`). |
 | The Statistics tab knows only cards | Phase 3. Until then the arithmetic summary is the per-skill tally at the end of the session. |
 
 ### 5. Phases
 
-1. **Mac, local only (3 to 5 days).** Sections 1 to 3 above. Arithmetic works in the Mac app,
-   offline, with state on this Mac only. Ship behind a setting that defaults to on for Erik.
+1. **Mac, local only. Done 2026-12-18.** Sections 1 to 3 above. Arithmetic works in the Mac
+   app, offline, with state on this Mac only, behind a setting that defaults to 1 in 4.
 2. **Sync and history (about 1 day).** Two tables, `drill_state` (user, state as jsonb, updated
    at) and `drill_attempts` (Drill's attempt columns plus user), two routes, and the attempts
-   riding the existing outbox pattern. A one-off import of Erik's history from Drill's database,
-   so the engine starts at his real level instead of relearning it.
+   riding the existing outbox pattern. No import of Drill history: Erik chose a fresh start.
 3. **Everywhere else (unsized).** The web app, so the phone has it; arithmetic in Statistics;
    explanation diagrams; then retiring the Drill site and removing its three entries from the
    Learn Gate extension (`content.js`, `config.js`, `manifest.json`), which today detects a
@@ -127,37 +150,33 @@ Practice screen gets that as a choice too. That is Drill's own session, inside P
 
 Until phase 3, Drill stays up and unchanged. Nothing in phases 1 and 2 touches it.
 
-## Decisions for Erik
+## Decisions
 
-1. **How should arithmetic appear in a session?** (a) Bursts inside the card sprint, 3 problems
-   after every 10 cards, adjustable. (b) A warm-up block at the start of each sprint. (c) Only as
-   its own arithmetic sprint, chosen from the Practice screen. The plan assumes (a) with (c)
-   available, because (a) is the closest reading of "at the same time".
-2. **Do arithmetic answers count toward opening the site gate?** Today 10 rated cards bank a
-   window. A problem takes a few seconds and a card takes longer, so counting them equally makes
-   the gate easier to open. Recommendation: count them, at two problems to one card, and adjust
-   after a week of use.
-3. **Should the Mac app start from your Drill history?** It needs your Drill identity: either the
-   email you log in to Drill with, or the anonymous id stored in the browser you use Drill in.
-   Without it the engine starts cold and takes a few sessions to find your level. Recommendation:
-   yes, in phase 2.
-4. **Add whole-number addition and subtraction?** Drill has no such skills today. If the aim is
-   general arithmetic fluency they are an obvious gap; each is a generator plus a prior, about
-   an hour apiece.
-5. **When does the Drill site go away?** Recommendation: not until the Pluckk web app has
-   arithmetic, since the site is the only way to drill on the phone.
+Erik, 18 December 2026:
 
-## Not verified
+1. **How arithmetic appears.** "More or less randomly dispersed", with a percentage that is "easy
+   to adjust, like half the cards, half the time, a third of the time, a fourth of the time".
+   Built as section 3.
+2. **The site gate.** Arithmetic answers count. Built as one problem for one card. The plan had
+   suggested two problems to one card because a problem is quicker than a card; his answer did
+   not take that up, so the rate is the simple one. It is one line to change.
+3. **Drill history.** Not needed: "it could be totally refreshed". The engine starts fresh.
+4. **Whole-number addition and subtraction.** Not the purpose of the app, but added.
+5. **The Drill site.** Stays until the Pluckk web app has arithmetic.
 
-- That Drill's code bundles and runs cleanly in JavaScriptCore. It uses no DOM in the files that
-  move, but it has not been built that way. This is the first thing to try; it takes minutes and
-  it decides whether phase 1 is three days or five.
-- How much history Drill holds for Erik, and whether his identity there is linked to an email.
-  The production database was not queried.
-- Whether the local Drill checkout has unpushed work. It was offloaded by iCloud and could not
-  be read; this plan is from GitHub `main`.
-- Web app effort. A search of `packages/webapp/src` found no handling of modules or numeric
-  answers, so the web app looks like its own piece of work. It was not read in detail.
+## Verified, and not
+
+- Verified: Drill's code bundles and runs in JavaScriptCore, the Mac app's JavaScript engine,
+  with no changes beyond removing browser storage.
+- Verified outside the app (a stand-alone harness that compiles `ArithmeticPractice.swift` with
+  stand-ins for the rest): the key rules, 120 problems through the app's own engine bridge, the
+  state and log files, a second launch carrying on from the stored state, and the share setting.
+- Not seen: the whole flow in the running app, with real cards on either side of a problem.
+- Not read in detail: the web app. A search of `packages/webapp/src` found no handling of
+  modules or numeric answers, so arithmetic there looks like its own piece of work.
+- One thing found in Drill's content: a problem of the form "1/4 of 9 million" shows its answer
+  as "2.3 million (2.25e6)" and accepts only the exact form in brackets, since the rounded
+  headline is outside the half-percent tolerance. Left as it is in Drill.
 
 ## Out of scope
 

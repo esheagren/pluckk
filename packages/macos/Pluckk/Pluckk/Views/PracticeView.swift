@@ -68,6 +68,12 @@ final class PracticeSession: ObservableObject {
     /// for a few seconds, then returns to the next card on its own.
     @Published private(set) var timesUp = false
 
+    /// An arithmetic problem showing where the next card would be (see ArithmeticPractice.swift).
+    /// The card at `index` waits behind it.
+    @Published private(set) var arithmetic: ArithmeticTurn?
+    @Published private(set) var arithmeticCount = 0
+    @Published private(set) var arithmeticCorrect = 0
+
     /// The latest undoable action: a rating, or a delete (with the queue entries it removed).
     private enum LastAction {
         case rating(eventId: String?, item: ReviewItem, index: Int, wasAgain: Bool)   // nil: a practice rating, nothing to undo on the server
@@ -106,7 +112,7 @@ final class PracticeSession: ObservableObject {
     /// Time ran out. On a question, celebrate now. With the answer showing (or mid-edit), let the
     /// card finish: "Good job" comes once it's rated (or deleted).
     func timeUp() {
-        if revealed || editing {
+        if revealed || editing || arithmetic != nil {
             celebrateAfterThisCard = true
         } else {
             sprintEnded()
@@ -127,7 +133,11 @@ final class PracticeSession: ObservableObject {
     /// after a manual stop, until the panel is next closed.
     private(set) var autoStartSuppressed = false
     func suppressAutoStart() { autoStartSuppressed = true }
-    func panelClosed() { autoStartSuppressed = false }
+    func panelClosed() {
+        autoStartSuppressed = false
+        // A problem nobody has started on shouldn't sit there with its clock running.
+        if let turn = arithmetic, turn.typed.isEmpty, turn.outcome == nil { arithmetic = nil }
+    }
 
     /// Opening Practice after a finished (or failed) session deals a fresh one: more may be due.
     func refreshIfFinished() {
@@ -295,6 +305,7 @@ final class PracticeSession: ObservableObject {
             } else {
                 queue += fresh
                 phase = .reviewing
+                maybeArithmetic()
             }
             refreshTodayCounts()
         }
@@ -341,12 +352,15 @@ final class PracticeSession: ObservableObject {
                 index = startAtCard.flatMap { id in items.firstIndex { $0.card_id == id } } ?? 0
                 startAtCard = nil
                 reviewedCount = 0
+                arithmetic = nil
+                arithmeticCount = 0
+                arithmeticCorrect = 0
                 revealed = false
                 editing = false
                 history = []
                 shownAt = Date()
                 phase = items.isEmpty ? .done : .reviewing
-                if editOnOpen { editOnOpen = false; beginEdit() }
+                if editOnOpen { editOnOpen = false; beginEdit() } else { maybeArithmetic() }
                 if items.isEmpty && run == nil { aheadState = ahead == nil ? .offer : .noneLeft }
                 refreshTodayCounts()
             } catch {
@@ -401,6 +415,17 @@ final class PracticeSession: ObservableObject {
             guard let self, AppState.shared.currentView == self.host,
                   let panel = PluckkPanel.shared, panel.isExpanded, event.window === panel.hostWindow,
                   !self.editing, !self.timesUp, case .reviewing = self.phase else { return event }
+            // An arithmetic problem is up: the keys are its answer. If the assistant's box holds
+            // the cursor, they go there once something has been typed in it; while it's blank,
+            // a digit still starts an answer.
+            if self.arithmetic != nil {
+                var besideBlankBox = false
+                if let tv = panel.hostWindow.firstResponder as? NSTextView, tv.isEditable {
+                    guard tv.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return event }
+                    besideBlankBox = true
+                }
+                return self.arithmeticKey(event, besideBlankBox: besideBlankBox) ? nil : event
+            }
             // The assistant's box is the only editor left on this screen. While it's blank the
             // keys still belong to the card, so Space and 1–5 carry on after asking something.
             if let tv = panel.hostWindow.firstResponder as? NSTextView, tv.isEditable {
@@ -463,6 +488,76 @@ final class PracticeSession: ObservableObject {
         if !SessionTimer.shared.isRunning && !autoStartSuppressed && !timesUp {
             SessionTimer.shared.start()
         }
+    }
+
+    // MARK: Arithmetic
+
+    /// Before a card shows: sometimes an arithmetic problem first. Each item of a session is
+    /// arithmetic with the chance set in Settings (one in four, say), drawn afresh every time, so
+    /// problems fall at random among the cards and that share of the session is arithmetic.
+    /// Not in a deck's cards on the Decks page, nor in a practice run of chosen cards.
+    private func maybeArithmetic() {
+        guard host == .practice, practiceRun == nil, arithmetic == nil, !timesUp, !editing,
+              case .reviewing = phase, index < queue.count else { return }
+        let share = ArithmeticStore.share
+        guard share > 0, Double.random(in: 0..<1) < share, let problem = ArithmeticStore.shared.next() else { return }
+        arithmetic = ArithmeticTurn(problem: problem)
+    }
+
+    /// A key while a problem is up. Returns whether the key was taken.
+    private func arithmeticKey(_ event: NSEvent, besideBlankBox: Bool) -> Bool {
+        guard var turn = arithmetic else { return false }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.shift, .numericPad, .capsLock, .function])
+        guard mods.isEmpty else { return false }                    // ⌘Q and the like go on as usual
+        switch turn.action(keyCode: event.keyCode, characters: event.characters, besideBlankBox: besideBlankBox) {
+        case .pass: return false
+        case .swallow: return true
+        case .submit: submitArithmetic()
+        case .next: finishArithmetic()
+        case .edit(let typed):
+            turn.typed = typed
+            arithmetic = turn
+            if !typed.isEmpty { startSprintIfIdle() }                // answering is practising
+        }
+        return true
+    }
+
+    /// Return: check what's typed. Right and in time moves on by itself; a miss or a slow answer
+    /// shows the working and waits.
+    func submitArithmetic() {
+        guard var turn = arithmetic, turn.outcome == nil,
+              !turn.typed.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let latency = Int(Date().timeIntervalSince(turn.shownAt) * 1000)
+        guard let outcome = ArithmeticStore.shared.answer(turn.typed, latencyMs: latency) else {
+            arithmetic = nil                                        // the engine couldn't be reached: back to the cards
+            return
+        }
+        turn.outcome = outcome
+        arithmetic = turn
+        arithmeticCount += 1
+        if outcome.correct { arithmeticCorrect += 1 }
+        SiteGate.shared.noteReview()                                // a problem answered counts as a card rated
+        startSprintIfIdle()
+        if turn.passed {
+            let seq = turn.problem.seq
+            DispatchQueue.main.asyncAfter(deadline: .now() + ArithmeticStore.advanceAfter) { [weak self] in
+                guard let self, self.arithmetic?.problem.seq == seq else { return }
+                self.finishArithmetic()
+            }
+        }
+    }
+
+    /// On from a problem: to another, to the card behind it, or to "Good job" if time ran out meanwhile.
+    func finishArithmetic() {
+        guard arithmetic != nil else { return }
+        arithmetic = nil
+        shownAt = Date()                                            // the card's own clock starts when it shows
+        if celebrateAfterThisCard {
+            celebrateAfterThisCard = false
+            sprintEnded()
+            return
+        }
+        maybeArithmetic()
     }
 
     // MARK: Reading in context
@@ -633,6 +728,7 @@ final class PracticeSession: ObservableObject {
                     index += 1
                 }
                 advance()
+                maybeArithmetic()
                 refreshTodayCounts()
             } catch {
                 notice = "Couldn't save that rating: \(error.localizedDescription)"
@@ -675,6 +771,7 @@ final class PracticeSession: ObservableObject {
                 }
                 history.removeLast()
                 timesUp = false
+                arithmetic = nil
                 phase = .reviewing
                 shownAt = Date()
                 refreshTodayCounts()
@@ -945,7 +1042,10 @@ struct PracticeView: View {
             case .done:
                 doneState
             case .reviewing:
-                if let item = session.current { reviewing(item) }
+                if let turn = session.arithmetic {
+                    ArithmeticCard(turn: turn, notice: session.notice) { session.finishArithmetic() }
+                        .id(turn.problem.seq)
+                } else if let item = session.current { reviewing(item) }
             }
             }
         }
@@ -1622,6 +1722,11 @@ struct PracticeView: View {
                     .foregroundColor(primaryText)
                 if session.reviewedCount > 0 {
                     Text("\(session.reviewedCount) review\(session.reviewedCount == 1 ? "" : "s")")
+                        .font(.system(size: 13))
+                        .foregroundColor(mutedText)
+                }
+                if session.arithmeticCount > 0 {
+                    Text("\(session.arithmeticCount) arithmetic problem\(session.arithmeticCount == 1 ? "" : "s"), \(session.arithmeticCorrect) right")
                         .font(.system(size: 13))
                         .foregroundColor(mutedText)
                 }

@@ -32,6 +32,10 @@
     "./api": {
       "types": "./dist/api.d.ts",
       "import": "./dist/api.js"
+    },
+    "./drill": {
+      "types": "./dist/drill/index.d.ts",
+      "import": "./dist/drill/index.js"
     }
   },
   "files": [
