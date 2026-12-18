@@ -72,6 +72,8 @@ struct SettingsView: View {
                 .fixedSize()
             }
             .font(.callout)
+
+            ArithmeticSettingsRow()
         }
     }
 

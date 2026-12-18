@@ -11,6 +11,7 @@
 		032 /* DeckFiler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134 /* DeckFiler.swift */; };
 		031 /* BookReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 133 /* BookReader.swift */; };
 		030 /* NumberCardViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132 /* NumberCardViews.swift */; };
+		043 /* ArithmeticPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145 /* ArithmeticPractice.swift */; };
 		034 /* ModuleHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 136 /* ModuleHost.swift */; };
 		035 /* SiteGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 137 /* SiteGate.swift */; };
 		036 /* CardEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 138 /* CardEditor.swift */; };
@@ -57,6 +58,7 @@
 		134 /* DeckFiler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckFiler.swift; sourceTree = "<group>"; };
 		133 /* BookReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookReader.swift; sourceTree = "<group>"; };
 		132 /* NumberCardViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumberCardViews.swift; sourceTree = "<group>"; };
+		145 /* ArithmeticPractice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArithmeticPractice.swift; sourceTree = "<group>"; };
 		136 /* ModuleHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleHost.swift; sourceTree = "<group>"; };
 		137 /* SiteGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteGate.swift; sourceTree = "<group>"; };
 		138 /* CardEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardEditor.swift; sourceTree = "<group>"; };
@@ -203,6 +205,7 @@
 				134 /* DeckFiler.swift */,
 				133 /* BookReader.swift */,
 				132 /* NumberCardViews.swift */,
+				145 /* ArithmeticPractice.swift */,
 				136 /* ModuleHost.swift */,
 				137 /* SiteGate.swift */,
 				138 /* CardEditor.swift */,
@@ -330,6 +333,7 @@
 				032 /* DeckFiler.swift in Sources */,
 				031 /* BookReader.swift in Sources */,
 				030 /* NumberCardViews.swift in Sources */,
+				043 /* ArithmeticPractice.swift in Sources */,
 				034 /* ModuleHost.swift in Sources */,
 				035 /* SiteGate.swift in Sources */,
 				036 /* CardEditor.swift in Sources */,
