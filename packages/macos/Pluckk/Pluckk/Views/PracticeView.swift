@@ -136,7 +136,11 @@ final class PracticeSession: ObservableObject {
     func panelClosed() {
         autoStartSuppressed = false
         // A problem nobody has started on shouldn't sit there with its clock running.
-        if let turn = arithmetic, turn.typed.isEmpty, turn.outcome == nil { arithmetic = nil }
+        if let turn = arithmetic, turn.typed.isEmpty, turn.outcome == nil {
+            arithmetic = nil
+            // If the sprint ran out while it waited, "Good job" is due now rather than a card later.
+            if celebrateAfterThisCard, !revealed, !editing { celebrateAfterThisCard = false; sprintEnded() }
+        }
     }
 
     /// Opening Practice after a finished (or failed) session deals a fresh one: more may be due.
